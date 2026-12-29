@@ -1,377 +1,213 @@
-<div align="center">
+<h1 align="center">ClipHarbor</h1>
 
-# 🎬 Xiaoer VideoLab
+<p align="center">One click on the toolbar saves the current page's video to <code>~/Downloads</code>, through a small local <code>yt-dlp</code> daemon.</p>
 
-### One click. Any video. Local.
+<p align="center">
+  <a href="https://github.com/Zahamare/clipharbor"><img src="https://img.shields.io/github/stars/Zahamare/clipharbor?style=social" alt="GitHub stars"></a>
+  <img src="https://img.shields.io/github/last-commit/Zahamare/clipharbor" alt="Last commit">
+  <img src="https://img.shields.io/github/issues/Zahamare/clipharbor" alt="Open issues">
+  <img src="https://img.shields.io/github/languages/top/Zahamare/clipharbor" alt="Top language">
+</p>
 
-Press one toolbar button and the video on the current page lands in your `~/Downloads`.
-Powered by a tiny local [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) daemon — **1800+ sites** out of the box
-(YouTube · Bilibili · X/Twitter · TikTok · Vimeo · Twitch · Weibo …).
+ClipHarbor is a Chrome Manifest V3 toolbar extension plus a local Python daemon. When you click the button, the extension reads the URL of the current tab and sends it to a daemon listening on `127.0.0.1`. The daemon hands that URL to [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), which saves the video locally. Nothing is scraped from the page, and no remote server is involved beyond the request `yt-dlp` makes for the video you asked for.
 
-[![CI](https://github.com/Jane-xiaoer/xiaoer-videolab/actions/workflows/ci.yml/badge.svg)](https://github.com/Jane-xiaoer/xiaoer-videolab/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-black.svg)](LICENSE)
-![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey)
-![Manifest V3](https://img.shields.io/badge/Chrome-MV3-4285F4?logo=googlechrome&logoColor=white)
-![Python stdlib only](https://img.shields.io/badge/Python-stdlib%20only-3776AB?logo=python&logoColor=white)
-![No tracking](https://img.shields.io/badge/network-localhost%20only-27ae60)
+This repository mirrors and continues the work of [Jane-xiaoer/xiaoer-videolab](#provenance-and-credits). See [Provenance and credits](#provenance-and-credits) below.
 
-[![English](https://img.shields.io/badge/lang-English-2563eb)](README.md)&nbsp;
-[![简体中文](https://img.shields.io/badge/lang-简体中文-lightgrey)](README.zh-CN.md)
+## Table of contents
 
-</div>
+- [What it does](#what-it-does)
+- [Features](#features)
+- [Quick start / Installation](#quick-start--installation)
+- [Usage](#usage)
+- [Supported sites](#supported-sites)
+- [Project structure](#project-structure)
+- [Development](#development)
+- [Contributing](#contributing)
+- [License](#license)
+- [Provenance and credits](#provenance-and-credits)
 
----
+## What it does
 
-## 🙏 Thanks to our contributors / 致谢贡献者
+1. You open a page with a video (YouTube, Bilibili, Vimeo, and others supported by `yt-dlp`).
+2. You click the ClipHarbor button in the browser toolbar.
+3. The extension POSTs the current tab's URL to the local daemon at `127.0.0.1:7788`.
+4. The daemon runs `yt-dlp` to download the video into `~/Downloads`.
+5. A macOS notification reports the finished filename.
 
-**This project is better because of these people — thank you! / 本项目因他们而更好,衷心感谢!**
+The extension only reads `tab.url` when you click it. It does not use content scripts or scrape page contents.
 
-- [**@ttmouse**](https://github.com/ttmouse) — popup history panel, **cancel a stuck download**, play / open-folder, one-click daemon start ([#4](https://github.com/Jane-xiaoer/xiaoer-videolab/pull/4))
-  <br>弹出历史面板、**取消卡住的下载**、播放 / 打开文件夹、一键启动服务
-- [**@jzq1212 (林以恒)**](https://github.com/jzq1212) — **Windows support**: cross-platform daemon + PowerShell install scripts ([#1](https://github.com/Jane-xiaoer/xiaoer-videolab/pull/1))
-  <br>**Windows 支持**:跨平台 daemon + PowerShell 安装脚本
-- [**@alick-zhang**](https://github.com/alick-zhang) — raised the Windows request that kicked it off ([#3](https://github.com/Jane-xiaoer/xiaoer-videolab/issues/3))
-  <br>提出 Windows 需求,促成了上面的 Windows 支持
+## Features
 
-> Issues & PRs welcome — your name goes here too. / 欢迎提 issue 和 PR,你的名字也会出现在这里。
+- **One-click download** from the browser toolbar, no copy-pasting URLs.
+- **Local-only design**: the extension talks only to `127.0.0.1`.
+- **Background daemon** built on the Python standard library (`http.server`), started automatically at login.
+- **macOS** support via `launchd`, and **Windows 10/11** support via a login-start task.
+- **Predictable output names**: `~/Downloads/<platform>_<title>_<date>.mp4`, with the default quality capped at 1080p mp4.
+- **Activity log** at `~/Library/Logs/xiaoer-videolab.log` on macOS.
+- **Popup history panel** with play and open-folder actions, and the ability to cancel a stuck download (documented in the upstream credits).
+- **Badge status** on the toolbar icon, showing in-progress, success, and error states.
+- **Update helpers** for `yt-dlp` and the installation itself.
 
----
+## Quick start / Installation
 
-## Why
+### Requirements
 
-Browser video downloaders are a swamp of sketchy extensions that beg for "read everything on every site"
-permissions and phone home. Xiaoer VideoLab takes the opposite bet:
+- **macOS** (background service via `launchd`) or **Windows 10/11** (via Task Scheduler).
+- A Chromium-based browser such as Chrome, Arc, Edge, Brave, or Dia.
+- `yt-dlp` and `ffmpeg`. `ffmpeg` is needed because some sites deliver video and audio as separate streams that must be merged.
 
-- **The extension does almost nothing.** It only reads the *current tab's URL* when you click it, and POSTs
-  that one string to `127.0.0.1`. No page scraping, no content scripts, no remote servers.
-- **The download happens locally.** A small Python daemon hands the URL to `yt-dlp`, the
-  battle-tested open-source downloader. All the smarts live in a tool you can audit.
-- **Nothing leaves your machine** except the request `yt-dlp` makes to fetch the video you asked for.
+### macOS
 
-## How it works
-
-```
- ┌─────────────────────┐   click    ┌──────────────────────────┐         ┌──────────┐
- │  Browser toolbar     │ ─────────► │  daemon @ 127.0.0.1:7788 │ ──────► │  yt-dlp  │ ──► ~/Downloads
- │  (Chrome MV3 ext.)   │  POST url  │  (Python stdlib, launchd)│  spawn  └──────────┘        │
- └─────────────────────┘            └──────────────────────────┘                              ▼
-        ▲   badge: … ✓ ✕ !                       │                                   macOS notification
-        └───────────────────────────────────────┘                                     "✅ <filename>"
-```
-
-- **daemon** — Python standard-library `http.server`, listens on `127.0.0.1:7788`, started at login by `launchd`.
-- **extension** — Chrome MV3, a single toolbar button, grabs `tab.url` and POSTs it to the daemon.
-- **output** — `~/Downloads/<platform>_<title>_<date>.mp4` (≤1080p mp4 by default; configurable).
-- **log** — `~/Library/Logs/xiaoer-videolab.log`
-
-## ✅ What you can download
-
-Powered by yt-dlp's **1872 extractors** — most video sites work. A practical map:
-
-| | Sites |
-|---|---|
-| **✅ Tested & confirmed** | **YouTube · Vimeo · Bilibili (B站) · Douyin (抖音) · Xiaohongshu (小红书)** |
-| **✅ Supported** (yt-dlp extractor, same path) | X/Twitter · Ixigua (西瓜) · Instagram · Reddit · Dailymotion · Facebook · TikTok\* · …and ~1860 more |
-| **⚠️ Free content only** | Youku (优酷) · iQiyi (爱奇艺) — VIP / DRM-protected episodes can't be downloaded |
-| **🚫 Not recommended** | **Weibo (微博) · Zhihu (知乎)** — see note below |
-| **❌ Not supported** | Kuaishou (快手) & Tencent Video (腾讯视频) — no extractor; **WeChat Channels (视频号)** — in-app & encrypted |
-
-> 🚫 **Weibo / Zhihu — not recommended.** Their web pages are combined SPA feeds (much like TikTok): the video is just one small part of a big page, and you usually **can't open a single video on its own URL**. With no clean per-video address to grab, the button has nothing reliable to work with — so we suggest skipping them.
->
-> \* **TikTok / overseas sites** need a network that can reach them (a proxy in mainland China; note some datacenter IPs are blocked by TikTok's API).
->
-> 🎯 **视频号 / 快手 / 小程序 / 直播流?** Those live inside apps and need packet-sniffing — use [**res-downloader**](https://github.com/putyy/res-downloader) for them. This tool focuses on the yt-dlp universe.
-
-> **抖音 & 小红书** use a special in-page grabber (yt-dlp can't read them), so click the button **while the video is open/playing** on the page.
-
-Notes: 平台 (platform) and 标题 (title) are auto-detected for the filename; 日期 (date) is the download day.
-
-## TL;DR (if you've done this before)
-
-```bash
-brew install yt-dlp ffmpeg
-git clone https://github.com/Jane-xiaoer/xiaoer-videolab.git
-cd xiaoer-videolab && ./scripts/install.sh
-# then load extension/ as an unpacked extension at chrome://extensions/
-```
-
----
-
-## Installation — step by step
-
-First time? Follow every step below. It takes about 5 minutes and you only do it once.
-
-### What you need
-
-- **macOS** (background service via `launchd`) **or Windows 10/11** (via Task Scheduler).
-- A Chromium-based browser — Chrome, Arc, Edge, Brave, or Dia.
-- About 5 minutes.
-
-> **On Windows?** Parts A & B below are for macOS. Jump to **[🪟 On Windows](#-on-windows-do-this-instead-of-parts-a--b)**, then come back for Part C.
-
-You do **not** need to know how to code. You will copy-paste a few commands.
-
-### Part A · Install the engine (one-time)
-
-This tool is a friendly button in front of [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), the open-source
-downloader that does the real work. So you install that first.
-
-**A1.** Open the **Terminal** app. (Press `⌘ Space`, type `Terminal`, hit Enter.)
-
-<!-- 截图位: docs/images/01-terminal.png -->
-
-**A2.** Install **Homebrew** (a package manager for Mac). If you already have it, skip to A3.
-Paste this into Terminal and press Enter, then follow its prompts:
-
-```bash
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-```
-
-**A3.** Install `yt-dlp` and `ffmpeg`:
+Install the engine with Homebrew:
 
 ```bash
 brew install yt-dlp ffmpeg
 ```
 
-> `ffmpeg` matters — without it some sites give you audio-only or low quality, because the video and
-> audio come as separate streams that `ffmpeg` merges back together.
-
-### Part B · Install Xiaoer VideoLab
-
-**B1.** Still in Terminal, paste these three lines:
+Clone the repository and run the installer:
 
 ```bash
-git clone https://github.com/Jane-xiaoer/xiaoer-videolab.git
-cd xiaoer-videolab
+git clone https://github.com/Zahamare/clipharbor.git
+cd clipharbor
 ./scripts/install.sh
 ```
 
-**B2.** When it works, the last lines you see will look like this:
+When the install succeeds, the output includes a line like this:
 
 ```
 ✓ Daemon running at http://127.0.0.1:7788
   Log: ~/Library/Logs/xiaoer-videolab.log
-
-Next: load the browser extension
-  1. Open chrome://extensions/
-  ...
 ```
 
-<!-- 截图位: docs/images/02-install-success.png -->
+### Windows
 
-That means the background downloader is installed and will start automatically every time you log in.
-You never touch the Terminal again.
-
-### 🪟 On Windows? (do this instead of Parts A & B)
-
-The browser steps (Part C & D) are identical on every OS — only the engine + service install differs.
-
-**W1.** Install the engine. Open **PowerShell** and run (uses [winget](https://aka.ms/getwinget), built into Win 10/11):
+Install the engine with winget:
 
 ```powershell
 winget install Python.Python.3.11 yt-dlp.yt-dlp ffmpeg
 ```
 
-**W2.** Install Xiaoer VideoLab. Either grab the code with the green **Code → Download ZIP** button (then unzip), or in PowerShell:
+Clone the repository (or download it as a ZIP) and run the PowerShell installer:
 
 ```powershell
-git clone https://github.com/Jane-xiaoer/xiaoer-videolab.git
-cd xiaoer-videolab
+git clone https://github.com/Zahamare/clipharbor.git
+cd clipharbor
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-The installer registers a **login-start task** and asks which browser to pull cookies from (`edge`/`chrome`).
-To uninstall later: `powershell -ExecutionPolicy Bypass -File scripts\uninstall.ps1`.
+The installer registers a login-start task and asks which browser to read cookies from (`edge` or `chrome`).
 
-Now continue with **Part C** below — loading the toolbar button is the same everywhere.
+### Load the browser extension
 
-### Part C · Add the toolbar button
+The extension is not on the Chrome Web Store, so load it manually on every platform:
 
-The browser button isn't on the Chrome Web Store (yet), so you load it manually. This is normal and safe.
+1. Open `chrome://extensions/` in your browser.
+2. Turn on Developer mode.
+3. Choose **Load unpacked** and select the `extension/` folder inside the cloned repository.
+4. Pin the ClipHarbor button to the toolbar.
 
-> The screenshot below marks every step in this part (labels are in Chinese, but the red arrows
-> point at exactly the right buttons): **① open the address · ② turn on Developer mode ·
-> ③ click "Load unpacked" · ④ flip the extension's switch on.**
+## Usage
 
-![Four steps to load the extension: open the address, enable Developer mode, Load unpacked, toggle on](docs/images/load-extension-steps.png)
+Open a page with a video, then click the ClipHarbor toolbar button. The file appears in `~/Downloads` when the download finishes.
 
-**C1.** Open a new browser tab and go to: `chrome://extensions/`
-(On Edge it's `edge://extensions/`, on Arc/Brave the same `chrome://extensions/`.)
+Maintenance scripts:
 
-**C2.** Turn on **Developer mode** — the switch in the **top-right** corner.
-
-<!-- 截图位: docs/images/03-developer-mode.png -->
-
-**C3.** Click the **Load unpacked** button (top-left). A folder picker opens.
-
-<!-- 截图位: docs/images/04-load-unpacked.png -->
-
-**C4.** Navigate to where you cloned the repo and select the **`extension`** folder inside it
-(e.g. `xiaoer-videolab/extension`). Click **Select**.
-
-A card titled **Xiaoer VideoLab** now appears in your extensions list.
-
-<!-- 截图位: docs/images/05-extension-card.png -->
-
-**C5.** Click the **puzzle-piece icon** in your toolbar, find **Xiaoer VideoLab**, and click the **pin**
-so its icon stays on the toolbar.
-
-<!-- 截图位: docs/images/06-pin-toolbar.png -->
-
-### Part D · Download your first video
-
-**D1.** Open any video page (YouTube, Bilibili, X, TikTok …).
-
-**D2.** Click the **Xiaoer VideoLab** icon in your toolbar.
-
-<!-- 截图位: docs/images/07-click-button.png -->
-
-**D3.** You'll get a **"Downloading…"** notification, then a **"✅ &lt;filename&gt;"** notification when it's done.
-The icon also shows a little badge:
-
-| Badge | Meaning |
-|:---:|---|
-| `…` | request sent, downloading |
-| `✓` | daemon accepted the job (download continues in the background) |
-| `✕` | can't reach the daemon |
-| `!` | daemon returned an error (check the notification / log) |
-
-<!-- 截图位: docs/images/08-notification.png -->
-
-**D4.** Find your video in the **`~/Downloads`** folder. 🎉
-
-<!-- 截图位: docs/images/09-downloads-folder.png -->
-
-That's it — from now on it's just **open a video → click the button**.
-
-## Configuration
-
-All optional — set them and re-run `./scripts/install.sh` to bake them into the service:
-
-| Variable | Default | What it does |
+| Task | macOS | Windows |
 |---|---|---|
-| `VIDEOLAB_PORT` | `7788` | daemon port — ⚠️ if you change it, also edit `extension/background.js` (`DAEMON`) **and** `extension/manifest.json` (`host_permissions`) to the same port, or the button can't reach the daemon |
-| `VIDEOLAB_DOWNLOADS` | `~/Downloads` | where files land |
-| `VIDEOLAB_YT_DLP` | auto-detect | path to the `yt-dlp` binary (auto-detect prefers a `yt-dlp-nightly` build if one is installed — see FAQ on `HTTP Error 412`) |
-| `VIDEOLAB_PREFIX` | _(none)_ | filename prefix, e.g. `小耳-` |
-| `VIDEOLAB_MAX_HEIGHT` | `1080` | max video height (set `2160` for 4K) |
-| `VIDEOLAB_COOKIES_BROWSER` | _(off)_ | pull cookies from a browser (`chrome`/`brave`/`firefox`/`edge`/`safari`) for **login-gated / private** videos |
-| `VIDEOLAB_APP_NAME` | `Xiaoer VideoLab` | name in notifications |
+| Install | `./scripts/install.sh` | `powershell -ExecutionPolicy Bypass -File scripts\install.ps1` |
+| Uninstall | `./scripts/uninstall.sh` | `powershell -ExecutionPolicy Bypass -File scripts\uninstall.ps1` |
+| Update | `./scripts/update.sh` | Not listed in the repository tree |
+| Auto-update `yt-dlp` | `./scripts/auto-update-ytdlp.sh` | Not listed in the repository tree |
 
-```bash
-# example: 4K, pull login cookies from Chrome, brand the filenames
-VIDEOLAB_MAX_HEIGHT=2160 VIDEOLAB_COOKIES_BROWSER=chrome VIDEOLAB_PREFIX="小耳-" ./scripts/install.sh
+Run these from the root of the cloned repository.
+
+## Supported sites
+
+ClipHarbor uses `yt-dlp`'s extractors, which cover roughly 1800 sites. The upstream project documents these categories:
+
+<details>
+<summary>Site support notes (from upstream documentation)</summary>
+
+| Category | Examples |
+|---|---|
+| Tested and confirmed | YouTube, Vimeo, Bilibili, Douyin, Xiaohongshu |
+| Supported through `yt-dlp` | X/Twitter, Ixigua, Instagram, Reddit, Dailymotion, Facebook, TikTok |
+| Free content only | Youku, iQiyi (VIP and DRM-protected episodes are not downloadable) |
+| Not recommended | Weibo, Zhihu (single-video URLs are often unavailable) |
+| Not supported | Kuaishou, Tencent Video, WeChat Channels |
+
+- TikTok and other overseas sites need a network route that can reach them.
+- Douyin and Xiaohongshu use an in-page grabber, so click the button while the video is open and playing.
+- Content that lives inside apps or requires packet sniffing is outside the scope of this tool.
+
+</details>
+
+## Project structure
+
+```
+clipharbor/
+├── daemon/
+│   ├── server.py                    # Local HTTP daemon on 127.0.0.1:7788
+│   ├── native-host.py               # Native messaging host
+│   └── com.xiaoer.videolab.json     # Service/config manifest
+├── extension/
+│   ├── manifest.json                # Chrome MV3 manifest
+│   ├── background.js                # Service worker: reads tab URL, sends it to daemon
+│   ├── popup.html / popup.js        # Toolbar popup and history panel
+│   ├── popup.css
+│   └── icon-16.png, icon-48.png, icon-128.png, icon.svg
+├── scripts/
+│   ├── install.sh / install.ps1     # Installers (macOS / Windows)
+│   ├── uninstall.sh / uninstall.ps1
+│   ├── update.sh                    # Update helper
+│   └── auto-update-ytdlp.sh         # yt-dlp update helper
+├── docs/images/                     # Installation screenshots
+├── .github/workflows/ci.yml         # CI workflow
+├── CHANGELOG.md
+├── LICENSE
+├── README.md
+└── README.zh-CN.md                  # Chinese README
 ```
 
-## Commands
+The documentation in `docs/images/` includes a guide for loading the extension: [docs/images/README.md](docs/images/README.md).
+
+## Development
+
+The repository has no package manifest. The daemon uses only the Python standard library, and the extension is plain JavaScript loaded unpacked.
 
 ```bash
-# is the daemon alive?
-curl http://127.0.0.1:7788/health
-
-# tail the log
-tail -f ~/Library/Logs/xiaoer-videolab.log
-
-# restart the daemon
-launchctl unload ~/Library/LaunchAgents/com.xiaoer.videolab.plist
-launchctl load   ~/Library/LaunchAgents/com.xiaoer.videolab.plist
-
-# download without the extension
-curl -X POST http://127.0.0.1:7788/download \
-  -H 'Content-Type: application/json' \
-  -d '{"url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ"}'
-
-# update everything (latest code + newest yt-dlp engine), keeping your settings
-./scripts/update.sh
-
-# uninstall the service
-./scripts/uninstall.sh
+git clone https://github.com/Zahamare/clipharbor.git
+cd clipharbor
 ```
 
-> 🔄 **The yt-dlp engine auto-updates weekly** (a `launchd` job, Sundays ~4am — log: `~/Library/Logs/xiaoer-videolab-ytdlp-update.log`), so fast-moving sites keep working without you doing anything. Run `bash scripts/auto-update-ytdlp.sh` any time to update it now. (Code updates to VideoLab itself stay manual via `./scripts/update.sh`.)
-
-## Security
-
-- The daemon binds to `127.0.0.1` only — it is not reachable from your network.
-- **No drive-by downloads.** `/download` rejects any request carrying an `http(s)` `Origin` header,
-  so a malicious web page's JavaScript cannot make the daemon download files behind your back. The
-  extension (`chrome-extension://`) and command-line calls (no Origin) are allowed.
-- The extension's only host permission is `http://127.0.0.1:7788/*`. It reads only the current tab's
-  URL when you click — no page content, no content scripts.
-- If you also want to block *other local processes*, add a shared `X-Token` header check in `daemon/server.py`.
-
-## FAQ
-
-**It says "can't reach the daemon" (`✕`).** Run `curl http://127.0.0.1:7788/health`. If that fails,
-check `tail ~/Library/Logs/xiaoer-videolab.err.log` and confirm `yt-dlp` is installed.
-
-**A video downloads at low quality / audio only.** Some sites split streams; make sure `ffmpeg` is
-installed so `yt-dlp` can merge them.
-
-**A private / members-only video fails.** Set `VIDEOLAB_COOKIES_BROWSER` to the browser where you're
-logged in, then re-install.
-
-**A site that used to work now fails — Bilibili returns `HTTP Error 412`, or a site throws extractor
-errors.** The site tightened its anti-bot defenses and your `yt-dlp` is older than the fix. Update it
-first (`yt-dlp --update`, or `brew upgrade yt-dlp`). Stable releases can lag days-to-weeks behind
-fast-moving sites like Bilibili — if updating stable isn't enough, install the **nightly** build, which
-VideoLab auto-detects and prefers over stable:
-
-```bash
-# self-contained nightly binary (macOS) — VideoLab picks it up automatically, no config needed
-mkdir -p ~/.local/bin
-curl -L -o ~/.local/bin/yt-dlp-nightly \
-  https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp_macos
-chmod +x ~/.local/bin/yt-dlp-nightly
-# update it any time it falls behind again:
-~/.local/bin/yt-dlp-nightly --update-to nightly
-```
-
-**Not on macOS?** The extension is cross-platform; the *installer* is macOS-only. On Linux/Windows just
-run `python3 daemon/server.py` yourself (any process manager works).
+- Daemon code: [daemon/server.py](daemon/server.py) and [daemon/native-host.py](daemon/native-host.py).
+- Extension code: [extension/background.js](extension/background.js), [extension/popup.js](extension/popup.js), and [extension/manifest.json](extension/manifest.json).
+- After editing the extension, click the reload icon for ClipHarbor on `chrome://extensions/`.
+- After editing the daemon, rerun `./scripts/install.sh` (macOS) or `scripts\install.ps1` (Windows) so the service picks up the change.
+- CI is defined in [.github/workflows/ci.yml](.github/workflows/ci.yml).
 
 ## Contributing
 
-Issues and PRs welcome. The whole thing is ~400 lines of stdlib Python + vanilla JS — easy to read,
-easy to fork. If you add support for a workflow you care about (a new format profile, a Firefox
-manifest, a Linux service file), send it over.
+Issues and pull requests are welcome. To propose a change:
 
-## Author
+```bash
+git clone https://github.com/Zahamare/clipharbor.git
+cd clipharbor
+git checkout -b my-change
+# make your edits
+git add -A
+git commit -m "Describe your change"
+git push -u origin my-change
+```
 
-**Jane** · 小耳 / Xiaoer — *a family of little tools that listen, read, find, and organize.*
-
-- GitHub: [@Jane-xiaoer](https://github.com/Jane-xiaoer)
-- Email: xiaoerzhan@gmail.com
-
-Part of the **Xiaoer** toolbox, alongside
-[Xiaoer Ask](https://github.com/Jane-xiaoer/xiaoer-ask) and
-[Smart Rename](https://github.com/Jane-xiaoer/smart-rename).
-
-## 📱 关注作者 / Follow Me
-
-如果这个仓库对你有帮助，欢迎关注我。后面我会持续更新更多 AI Skill、做网站、自动化工作流和创意项目。
-
-If this repo helped you, follow me for more AI skills, website building, automation workflows, and creative projects.
-
-- X (Twitter): [@xiaoerzhan](https://x.com/xiaoerzhan)
-- 微信公众号 / WeChat Official Account: 扫码关注 / Scan to follow
-
-<p align="center">
-  <img src="./follow-wechat-qrcode.jpg" alt="Jane WeChat Official Account QR code" width="300" />
-</p>
-
-<p align="center"><strong>中文：</strong>欢迎关注我的公众号，一起研究 AI Skill、网站搭建、自动化流程和创意实验。</p>
-
-<p align="center"><strong>English:</strong> Follow my WeChat Official Account for more AI skills, website building, automation workflows, and creative experiments.</p>
-
-## Acknowledgements
-
-Standing entirely on the shoulders of [**yt-dlp**](https://github.com/yt-dlp/yt-dlp) — this project is
-just a friendly one-click button in front of it. Please support and respect the yt-dlp project.
+Then open a pull request on GitHub from `my-change` into the default branch. Keep changes focused, and update `CHANGELOG.md` when behavior changes. If you change user-facing text, update both `README.md` and `README.zh-CN.md`.
 
 ## License
 
-[MIT](LICENSE) © 2026 Jane (小耳 / Xiaoer)
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for the full text.
 
-> Download only content you have the right to download. You are responsible for respecting the terms of
-> service of the sites you use this on, and applicable copyright law.
+## Provenance and credits
+
+- ClipHarbor builds on **[Jane-xiaoer/xiaoer-videolab](https://github.com/Jane-xiaoer/xiaoer-videolab)**, a JavaScript project that is also known as Xiaoer VideoLab. Thanks to its author and to everyone who contributed to it.
+- The upstream README credits these contributors: a popup history panel, cancel for stuck downloads, play and open-folder actions, and one-click daemon start; cross-platform Windows support with PowerShell install scripts; and the Windows feature request that started that work.
+- This repository's git history has been re-authored under the Zahamare owner. The code and documentation carry over from the upstream project, and the upstream credits above are retained here.
